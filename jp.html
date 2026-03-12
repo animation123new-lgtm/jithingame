@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jumping Man - Grassland Adventure</title>
+    <style>
+        :root {
+            --primary: #4CAF50;
+            --secondary: #8BC34A;
+            --dark: #333;
+            --light: #f4f4f4;
+            --accent: #FF5722;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: #fff;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(5px);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #overlay.visible {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        #overlay h1 {
+            font-size: 48px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+        }
+
+        #overlay p {
+            font-size: 20px;
+            margin-bottom: 30px;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            font-size: 18px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: transform 0.2s, background 0.2s;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .btn:hover {
+            background: var(--secondary);
+            transform: scale(1.05);
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.2);
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 14px;
+            color: white;
+            backdrop-filter: blur(2px);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="ui-layer">
+            <div id="score-display">Score: 0</div>
+            <div id="high-score-display">High Score: 0</div>
+        </div>
+
+        <div id="overlay" class="visible">
+            <h1 id="overlay-title">Jumping Man</h1>
+            <p id="overlay-msg">Press Space or Tap to Start</p>
+            <button class="btn" id="start-btn">Play Now</button>
+        </div>
+
+        <div id="instructions">Jump over the walls! Press SPACE or CLICK</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score-display');
+        const highScoreDisplay = document.getElementById('high-score-display');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayMsg = document.getElementById('overlay-msg');
+        const startBtn = document.getElementById('start-btn');
+
+        // Set canvas to full screen
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            GROUND_Y = canvas.height * 0.85;
+        }
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            if (player) player.y = GROUND_Y - player.height;
+        });
+
+        // Game Constants
+        const GRAVITY = 0.6; // Slightly lower gravity for larger char
+        const JUMP_FORCE = -18;
+        let GROUND_Y = window.innerHeight * 0.85;
+        const WALL_SPEED = 7;
+        const WALL_SPAWN_INTERVAL = 1200; // ms
+        const PLAYER_SPEED = 8;
+        
+        resizeCanvas();
+
+        // Game State
+        let gameActive = false;
+        let score = 0;
+        let highScore = localStorage.getItem('jumpingManHighScore') || 0;
+        let lastTime = 0;
+        let wallTimer = 0;
+        let animationFrameId;
+        let keys = {}; // Track keys for smooth movement
+
+        // Assets
+        const charImg = new Image();
+        charImg.src = 'jumping man.gif';
+
+        const bgImg = new Image();
+        bgImg.src = 'file:///C:/Users/vishnu.namboothiri/.gemini/antigravity/brain/b2d9b096-67f6-4d25-8c20-553ea7e1001b/grassland_background_1773328238921.png';
+
+        highScoreDisplay.innerText = `High Score: ${highScore}`;
+
+        class Player {
+            constructor() {
+                this.width = 180; // Increased size as requested
+                this.height = 180;
+                this.x = 100;
+                this.y = GROUND_Y - this.height;
+                this.dy = 0;
+                this.dx = 0;
+                this.onGround = true;
+            }
+
+            jump() {
+                if (this.onGround) {
+                    this.dy = JUMP_FORCE;
+                    this.onGround = false;
+                }
+            }
+
+            update() {
+                // Horizontal movement
+                if (keys['ArrowLeft'] || keys['KeyA']) this.dx = -PLAYER_SPEED;
+                else if (keys['ArrowRight'] || keys['KeyD']) this.dx = PLAYER_SPEED;
+                else this.dx = 0;
+
+                this.x += this.dx;
+
+                // Screen boundaries
+                if (this.x < 0) this.x = 0;
+                if (this.x > canvas.width - this.width) this.x = canvas.width - this.width;
+
+                // Vertical movement
+                this.dy += GRAVITY;
+                this.y += this.dy;
+
+                if (this.y > GROUND_Y - this.height) {
+                    this.y = GROUND_Y - this.height;
+                    this.dy = 0;
+                    this.onGround = true;
+                }
+            }
+
+            draw() {
+                if (charImg.complete) {
+                    ctx.drawImage(charImg, this.x, this.y, this.width, this.height);
+                } else {
+                    ctx.fillStyle = '#FF5722';
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                }
+            }
+        }
+
+        class Wall {
+            constructor() {
+                this.width = 30;
+                this.height = 40 + Math.random() * 60;
+                this.x = canvas.width;
+                this.y = GROUND_Y - this.height;
+                this.passed = false;
+            }
+
+            update() {
+                this.x -= WALL_SPEED;
+            }
+
+            draw() {
+                ctx.fillStyle = '#5D4037'; // Brownish wall
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                // Detail on wall
+                ctx.strokeStyle = '#3E2723';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        let player = new Player();
+        let walls = [];
+        let bgX = 0;
+
+        function resetGame() {
+            player = new Player();
+            walls = [];
+            score = 0;
+            scoreDisplay.innerText = `Score: 0`;
+            wallTimer = 0;
+            gameActive = true;
+            overlay.classList.remove('visible');
+            lastTime = performance.now();
+            animate(lastTime);
+        }
+
+        function gameOver() {
+            gameActive = false;
+            cancelAnimationFrame(animationFrameId);
+            overlayTitle.innerText = "Game Over!";
+            overlayMsg.innerText = `Final Score: ${score}`;
+            overlay.classList.add('visible');
+            startBtn.innerText = "Try Again";
+
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('jumpingManHighScore', highScore);
+                highScoreDisplay.innerText = `High Score: ${highScore}`;
+            }
+        }
+
+        function spawnWall() {
+            walls.push(new Wall());
+        }
+
+        function drawBackground() {
+            // Draw background image twice for seamless loop
+            if (bgImg.complete) {
+                ctx.drawImage(bgImg, bgX, 0, canvas.width, canvas.height);
+                ctx.drawImage(bgImg, bgX + canvas.width, 0, canvas.width, canvas.height);
+            } else {
+                ctx.fillStyle = '#87CEEB';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#4CAF50';
+                ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height);
+            }
+
+            if (gameActive) {
+                bgX -= 2; // Slower background movement
+                if (bgX <= -canvas.width) bgX = 0;
+            }
+        }
+
+        function animate(timestamp) {
+            if (!gameActive) return;
+
+            const deltaTime = timestamp - lastTime;
+            lastTime = timestamp;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawBackground();
+
+            player.update();
+            player.draw();
+
+            wallTimer += deltaTime;
+            if (wallTimer > WALL_SPAWN_INTERVAL) {
+                spawnWall();
+                wallTimer = 0;
+            }
+
+            for (let i = walls.length - 1; i >= 0; i--) {
+                const wall = walls[i];
+                wall.update();
+                wall.draw();
+
+                // Collision detection
+                if (
+                    player.x < wall.x + wall.width &&
+                    player.x + player.width > wall.x &&
+                    player.y < wall.y + wall.height &&
+                    player.y + player.height > wall.y
+                ) {
+                    gameOver();
+                }
+
+                // Scoring
+                if (!wall.passed && wall.x + wall.width < player.x) {
+                    score++;
+                    scoreDisplay.innerText = `Score: ${score}`;
+                    wall.passed = true;
+                }
+
+                // Remove off-screen walls
+                if (wall.x + wall.width < 0) {
+                    walls.splice(i, 1);
+                }
+            }
+
+            animationFrameId = requestAnimationFrame(animate);
+        }
+
+        // Controls
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            
+            if (e.code === 'Space') {
+                if (gameActive) {
+                    player.jump();
+                } else if (overlay.classList.contains('visible')) {
+                    resetGame();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        canvas.addEventListener('mousedown', () => {
+            if (gameActive) {
+                player.jump();
+            }
+        });
+
+        startBtn.addEventListener('click', resetGame);
+
+    </script>
+</body>
+</html>
